@@ -244,6 +244,21 @@
   padding: 0.1rem 0.6rem;
 }
 
+.stressTag {
+  font-style: normal;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  border: 1px solid rgba(222, 97, 97, 0.35);
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+  white-space: nowrap;
+}
+
+.stressErr {
+  color: var(--accent-hover);
+  border-color: rgba(222, 97, 97, 0.6);
+}
+
 .danger {
   display: flex;
   align-items: center;

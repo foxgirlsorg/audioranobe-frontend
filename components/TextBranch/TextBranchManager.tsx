@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { errMsg, useToast } from '@/lib/toast';
+import { useAuth } from '@/lib/auth';
 import { chapterNumberLabel } from '@/lib/format';
-import type { TextChapter, TitleFull } from '@/lib/types';
+import type { TextChapter, TitleFull, TitleStress } from '@/lib/types';
 import Spinner from '@/components/Spinner/Spinner';
 import Toggle from '@/components/Toggle/Toggle';
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog';
@@ -17,12 +18,15 @@ import styles from './TextBranch.module.css';
 
 type Filter = 'all' | 'edited' | 'off';
 type Bulk = 'enable' | 'disable' | 'remove' | 'resync';
+type StressJob = TitleStress['jobs'][number];
 
 const CPS = 14;
 const minutes = (chars: number): string => {
   const s = Math.round(chars / CPS);
   return s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`;
 };
+const stressLabel = (j: StressJob): string =>
+  j.status === 'queued' ? 'в очереди' : j.status === 'running' ? 'обработка' : j.status === 'done' ? `ударения: ${j.fixes}` : 'ошибка';
 const date = (ts: number): string => new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 
 interface VolumeGroup {
@@ -67,6 +71,35 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
     }
   }, [title.id]);
   useEffect(() => { void load(); }, [load]);
+
+  const { can } = useAuth();
+  const canStress = can('stress.run');
+  const [stress, setStress] = useState<TitleStress | null>(null);
+  const [stressAsk, setStressAsk] = useState<number[] | null>(null);
+  const stressRef = useRef<TitleStress | null>(null);
+  const stressJobs = useMemo(() => new Map((stress?.jobs ?? []).map((j) => [j.chapter_id, j])), [stress]);
+  const stressInFlight = stress?.jobs.some((j) => j.status === 'queued' || j.status === 'running') ?? false;
+  const stressReady = stress?.configured ?? false;
+  const stressTip = stress && !stress.configured ? 'ИИ не настроен' : undefined;
+
+  const loadStress = useCallback(async () => {
+    if (!canStress) return;
+    try {
+      const r = await api<TitleStress>(`/panel/titles/${title.id}/stress`);
+      const prev = stressRef.current;
+      const wasBusy = new Set((prev?.jobs ?? []).filter((j) => j.status === 'queued' || j.status === 'running').map((j) => j.chapter_id));
+      const finished = r.jobs.some((j) => j.status === 'done' && wasBusy.has(j.chapter_id));
+      stressRef.current = r;
+      setStress(r);
+      if (finished) void load();
+    } catch {}
+  }, [canStress, title.id, load]);
+  useEffect(() => { void loadStress(); }, [loadStress]);
+  useEffect(() => {
+    if (!stressInFlight) return;
+    const t = window.setInterval(() => void loadStress(), 10_000);
+    return () => window.clearInterval(t);
+  }, [stressInFlight, loadStress]);
 
   const groups = useMemo<VolumeGroup[]>(() => {
     const q = query.trim().toLowerCase();
@@ -140,6 +173,34 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
     }
   }
 
+  async function startStress(ids: number[]) {
+    if (ids.length === 0) return;
+    setBusy(true);
+    try {
+      const r = await api<{ queued: number }>('/panel/stress', { method: 'POST', body: { ids } });
+      toast(`В очереди на ИИ-ударения: ${r.queued}`);
+      await loadStress();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelStress(ids: number[]) {
+    if (ids.length === 0) return;
+    setBusy(true);
+    try {
+      const r = await api<{ cancelled: number }>('/panel/stress/cancel', { method: 'POST', body: { ids } });
+      toast(`Отменено: ${r.cancelled}`);
+      await loadStress();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (error) return <p className={styles.error}>{error}</p>;
   if (!chapters) return <div className={styles.center}><Spinner /></div>;
 
@@ -196,6 +257,17 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
         >
           Обновить из источника
         </button>
+        {canStress ? (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy || !stressReady}
+            title={stressTip}
+            onClick={() => setStressAsk(chapters.filter((c) => !c.removed).map((c) => c.id))}
+          >
+            Ударения ИИ: вся книга
+          </button>
+        ) : null}
         <button type="button" className="btn btn-ghost" disabled={volumeOptions.length === 0} onClick={() => setAdding(true)}>
           Добавить главу
         </button>
@@ -235,6 +307,17 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
               >
                 {`Править ${title.volume_label.toLowerCase()}`}
               </button>
+              {canStress ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy || !stressReady || live.length === 0}
+                  title={stressTip}
+                  onClick={() => setStressAsk(live.map((c) => c.id))}
+                >
+                  Ударения ИИ
+                </button>
+              ) : null}
             </div>
             {isOpen(g)
               ? g.chapters.map((c) => (
@@ -270,6 +353,14 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
                     </span>
                     <span className={styles.act}>
                       {!c.removed && !c.enabled ? <em className={styles.offTag}>Отключена</em> : null}
+                      {!c.removed && stressJobs.has(c.id) ? (
+                        <em
+                          className={stressJobs.get(c.id)?.status === 'error' ? `${styles.stressTag} ${styles.stressErr}` : styles.stressTag}
+                          title={stressJobs.get(c.id)?.status === 'error' ? stressJobs.get(c.id)?.error ?? undefined : undefined}
+                        >
+                          {stressLabel(stressJobs.get(c.id) as StressJob)}
+                        </em>
+                      ) : null}
                       {c.removed ? (
                         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirm({ ids: [c.id], action: 'resync' })}>
                           Восстановить
@@ -314,6 +405,20 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(picked, 'disable')}>Отключить озвучку</button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(picked, 'enable')}>Включить озвучку</button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setMoving(picked)}>{`Переместить в ${title.volume_label.toLowerCase()}…`}</button>
+          {canStress ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy || !stressReady}
+                title={stressTip}
+                onClick={() => setStressAsk(picked.filter((id) => editable.some((c) => c.id === id)))}
+              >
+                Ударения ИИ
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void cancelStress(picked)}>Отменить ИИ</button>
+            </>
+          ) : null}
           <span className={styles.grow} />
           <button type="button" className={`btn btn-ghost ${styles.dng}`} disabled={busy} onClick={() => setConfirm({ ids: picked, action: 'remove' })}>Удалить тексты</button>
           <button type="button" className="btn btn-ghost" onClick={() => setSelected(new Set())}>Снять выбор</button>
@@ -331,6 +436,14 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
             ? 'Тексты будут удалены, источник их заново не подтянет.'
             : 'Сохранённые тексты, включая правки, заменятся оригиналами из источника.'
         }
+      />
+
+      <ConfirmDialog
+        open={stressAsk !== null}
+        onClose={() => setStressAsk(null)}
+        onConfirm={() => stressAsk && void startStress(stressAsk)}
+        title={`Ударения ИИ: глав ${stressAsk?.length ?? 0}`}
+        body="Главы встанут в очередь, и ИИ расставит ударения в тексте. Обрабатывается одна глава за раз, статус виден у каждой главы."
       />
 
       {adding ? (
