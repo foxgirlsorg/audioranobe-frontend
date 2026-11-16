@@ -14,6 +14,9 @@ const LS_VERSION = 'tts.silero.version';
 const LS_ENGINE = 'tts.engine';
 export const NARRATION_SAMPLE_RATE = 48000;
 
+/** Stored chapter text carries AI stress marks as U+0301; listeners and the device voice never see them. */
+export const stripStress = (s: string): string => s.replace(/[\u0301\u0308]/g, '');
+
 export type NarrationEngineId = 'silero' | 'device';
 
 export interface NarrationEngineInfo {
@@ -249,12 +252,12 @@ class Narrator {
     return this.ready;
   }
 
-  async narrate(text: string, speaker: string, onChunk: (audio: Float32Array) => void, signal?: AbortSignal, pause?: number): Promise<void> {
+  async narrate(text: string, speaker: string, onChunk: (audio: Float32Array) => void, signal?: AbortSignal, pause?: number, lexicon?: Record<string, string>): Promise<void> {
     await this.start();
     const id = this.nextId++;
     const done = new Promise<void>((resolve, reject) => this.pending.set(id, { onChunk, resolve, reject }));
     signal?.addEventListener('abort', () => this.worker?.postMessage({ type: 'cancel', id }), { once: true });
-    this.worker!.postMessage({ type: 'narrate', id, text, speaker, pause });
+    this.worker!.postMessage({ type: 'narrate', id, text, speaker, pause, lexicon });
     return done;
   }
 }
@@ -271,6 +274,8 @@ export interface ChapterText {
   edited: boolean;
   speaker: string;
   sample_rate: number;
+  /** English word (lowercase) -> Russian transcription, applied by the Silero front end before stress. */
+  lexicon?: Record<string, string>;
   defaults?: { pause: number; announce: boolean; engine: NarrationEngineId };
 }
 
@@ -290,7 +295,7 @@ export interface NarrationPlayback {
   position: () => number;
 }
 
-function playSilero(text: string, speaker: string): NarrationPlayback {
+function playSilero(text: string, speaker: string, lexicon?: Record<string, string>): NarrationPlayback {
   const ctx = new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE });
   const abort = new AbortController();
   const sources: AudioBufferSourceNode[] = [];
@@ -312,7 +317,7 @@ function playSilero(text: string, speaker: string): NarrationPlayback {
       src.start(playAt);
       playAt += buf.duration;
       sources.push(src);
-    }, abort.signal);
+    }, abort.signal, undefined, lexicon);
     if (!stopped) {
       await new Promise<void>((resolve) => {
         const last = sources[sources.length - 1];
@@ -341,7 +346,7 @@ function playDevice(text: string): NarrationPlayback {
     const voice = await russianVoice();
     if (!voice) throw new Error('На устройстве нет русского голоса');
     synth.cancel();
-    const pieces = speechPieces(text);
+    const pieces = speechPieces(stripStress(text));
     await new Promise<void>((resolve, reject) => {
       pieces.forEach((piece, i) => {
         const u = new SpeechSynthesisUtterance(piece);
@@ -370,9 +375,9 @@ export function playChapter(chapterId: number, engine: NarrationEngineId = getNa
   let inner: NarrationPlayback | null = null;
   let stopped = false;
   const finished = (async () => {
-    const { text, speaker } = await fetchChapterText(chapterId);
+    const { text, speaker, lexicon } = await fetchChapterText(chapterId);
     if (stopped) return;
-    inner = engine === 'device' ? playDevice(text) : playSilero(text, speaker);
+    inner = engine === 'device' ? playDevice(text) : playSilero(text, speaker, lexicon);
     await inner.finished;
   })();
   return {
@@ -393,8 +398,8 @@ export const SILERO_SPEAKERS: { id: string; label: string; hint: string }[] = [
 ];
 
 /** Synthesize one piece of text with Silero; onChunk gets 48 kHz mono audio (plus `pause` seconds of silence after each piece). */
-export const narrateText = (text: string, speaker: string, onChunk: (audio: Float32Array) => void, signal?: AbortSignal, pause?: number) =>
-  narrator.narrate(text, speaker, onChunk, signal, pause);
+export const narrateText = (text: string, speaker: string, onChunk: (audio: Float32Array) => void, signal?: AbortSignal, pause?: number, lexicon?: Record<string, string>) =>
+  narrator.narrate(text, speaker, onChunk, signal, pause, lexicon);
 
 export async function deviceVoiceList(): Promise<{ name: string; lang: string }[]> {
   if (!deviceSupported()) return [];

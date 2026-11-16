@@ -130,6 +130,7 @@ export function useTtsMode({
   const [chapter, setChapter] = useState<ChapterPlay | null>(null);
   const [paras, setParas] = useState<string[][]>([]);
   const [chapterSpeaker, setChapterSpeaker] = useState('baya');
+  const [lexicon, setLexicon] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -259,6 +260,7 @@ export function useTtsMode({
       .then((t) => {
         if (seq !== loadSeq.current) return;
         setChapterSpeaker(t.speaker || 'baya');
+        setLexicon(t.lexicon ?? {});
         const body = splitParagraphs(t.text);
         const d = t.defaults;
         if (d && ls.get('pause') === null) setPauseState(d.pause);
@@ -288,6 +290,7 @@ export function useTtsMode({
         engine,
         sentences,
         speaker: activeSpeaker,
+        lexicon,
         deviceVoice,
         rate,
         pause,
@@ -304,7 +307,7 @@ export function useTtsMode({
           if (chapterRef.current) onEndedRef.current(chapterRef.current);
         },
       }),
-    [engine, sentences, activeSpeaker, deviceVoice, rate, pause, toast, stopSession],
+    [engine, sentences, activeSpeaker, lexicon, deviceVoice, rate, pause, toast, stopSession],
   );
 
   /** Downloads the Silero model into the browser; true when it is installed afterwards. */

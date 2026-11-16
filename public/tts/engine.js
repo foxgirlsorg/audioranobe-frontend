@@ -179,10 +179,21 @@
      * Narrate a whole text like the narrator node: normalize, split, synthesize each piece, 0.35 s of silence after each.
      * Calls onChunk(Float32Array) per piece (audio + pause); returns when done.
      */
-    async narrate(text, { speaker = 'xenia', onChunk, signal, pause: pauseSeconds = PAUSE_SECONDS } = {}) {
+    /** Models installed before the lexicon existed have a one-argument normalize. */
+    normalize(text, lexicon) {
+      if (!lexicon) return this.fe.normalize(text);
+      try {
+        return this.fe.normalize(text, lexicon);
+      } catch (e) {
+        return this.fe.normalize(text);
+      }
+    }
+
+    async narrate(text, { speaker = 'xenia', onChunk, signal, pause: pauseSeconds = PAUSE_SECONDS, lexicon } = {}) {
       const speakerId = this.speakers[speaker] ?? 0;
       const pause = new Float32Array(Math.floor(SAMPLE_RATE * pauseSeconds));
-      const pieces = this.fe.split_text(this.fe.normalize(text)).toJs();
+      const lex = lexicon && Object.keys(lexicon).length ? JSON.stringify(lexicon) : '';
+      const pieces = this.fe.split_text(this.normalize(text, lex)).toJs();
       for (const piece of pieces) {
         if (signal && signal.aborted) return;
         let audio;

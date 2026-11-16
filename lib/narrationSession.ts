@@ -1,5 +1,5 @@
 import { timeStretch } from '@/lib/timeStretch';
-import { NARRATION_SAMPLE_RATE, narrateText, russianVoice, type NarrationEngineId } from '@/lib/browserNarration';
+import { NARRATION_SAMPLE_RATE, narrateText, russianVoice, stripStress, type NarrationEngineId } from '@/lib/browserNarration';
 
 /** Sentence-by-sentence narration of a chapter, reporting which sentence is being spoken. */
 export interface NarrationSession {
@@ -17,6 +17,7 @@ export interface SessionOptions {
   engine: NarrationEngineId;
   sentences: string[];
   speaker: string;
+  lexicon?: Record<string, string>;
   deviceVoice?: string;
   rate: number;
   pause: number;
@@ -68,7 +69,7 @@ function sileroSession(o: SessionOptions): NarrationSession {
       if (playAt - c.currentTime < 0.2) o.onBusy(true);
       const parts: Float32Array[] = [];
       try {
-        await narrateText(o.sentences[i], o.speaker, (a) => parts.push(a), abort.signal, pause);
+        await narrateText(o.sentences[i], o.speaker, (a) => parts.push(a), abort.signal, pause, o.lexicon);
       } catch (e) {
         if (g === gen) { o.onBusy(false); o.onError(errText(e)); }
         return;
@@ -159,7 +160,7 @@ function deviceSession(o: SessionOptions): NarrationSession {
         const speak = (k: number) => {
           if (g !== gen) return;
           if (k >= o.sentences.length) { o.onEnd(); return; }
-          const u = new SpeechSynthesisUtterance(o.sentences[k]);
+          const u = new SpeechSynthesisUtterance(stripStress(o.sentences[k]));
           u.voice = voice;
           u.lang = voice.lang;
           u.rate = rate;

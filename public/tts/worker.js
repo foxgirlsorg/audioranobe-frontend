@@ -1,6 +1,6 @@
 /* Web Worker hosting the in-browser Silero narrator. Protocol (see lib/browserNarration.ts):
  *   -> {type:'init', vendor, cache (model version), base}                -> {type:'progress', msg} ... {type:'ready'} | {type:'error', message}
- *   -> {type:'narrate', id, text, speaker, pause?}         -> {type:'chunk', id, audio:Float32Array} ... {type:'done', id} | {type:'error', id, message}
+ *   -> {type:'narrate', id, text, speaker, pause?, lexicon?} -> {type:'chunk', id, audio:Float32Array} ... {type:'done', id} | {type:'error', id, message}
  *   -> {type:'cancel', id}
  */
 'use strict';
@@ -60,6 +60,7 @@ self.onmessage = (e) => {
           await engine.narrate(m.text, {
             speaker: m.speaker,
             pause: m.pause,
+            lexicon: m.lexicon,
             signal: ac.signal,
             onChunk: (audio) => post({ type: 'chunk', id: m.id, audio }, [audio.buffer]),
           });

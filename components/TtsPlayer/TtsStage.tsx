@@ -3,7 +3,7 @@
 import React, { memo, useCallback, useEffect, useRef } from 'react';
 import { Download, X } from 'lucide-react';
 import { usePlayer, useTts } from '@/lib/player';
-import { SILERO_SPEAKERS } from '@/lib/browserNarration';
+import { SILERO_SPEAKERS, stripStress } from '@/lib/browserNarration';
 import Select from '@/components/Select/Select';
 import { Tabs } from '@/components/Tabs/Tabs';
 import pStyles from '@/components/Player/Player.module.css';
@@ -21,7 +21,7 @@ const Sentence = memo(function Sentence({
       className={`${styles.s} ${state === 'cur' ? styles.cur : state === 'past' ? styles.past : ''}`}
       onClick={() => onPick(idx)}
     >
-      {text}{' '}
+      {stripStress(text)}{' '}
     </span>
   );
 });
