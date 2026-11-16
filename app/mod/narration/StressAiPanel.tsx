@@ -329,7 +329,7 @@ export default function StressAiPanel() {
           <>
             <label className={styles.clearRow}>
               <input type="checkbox" checked={cfg.names} onChange={(e) => patch({ names: e.target.checked })} />
-              Имена собственные (только омографы)
+              Имена и заимствованные слова
             </label>
             <label className={styles.clearRow}>
               <input type="checkbox" checked={cfg.include_readings} onChange={(e) => patch({ include_readings: e.target.checked })} />
