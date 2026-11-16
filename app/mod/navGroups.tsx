@@ -98,7 +98,7 @@ export const GROUPS: Group[] = [
       { href: '/mod/links', label: 'Ссылки', icon: Link2, perm: 'site.links' },
       { href: '/mod/audit', label: 'Аудит', icon: ScrollText, perm: 'audit.view' },
       { href: '/mod/recap', label: 'Итоги', icon: Sparkles, perm: 'recap.manage' },
-      { href: '/mod/narration', label: 'Озвучка', icon: BookHeadphones, perm: 'narration.manage' },
+      { href: '/mod/narration', label: 'Озвучка', icon: BookHeadphones, anyPerm: ['narration.manage', 'stress.settings'] },
       { href: '/mod/tasks', label: 'Задачи', icon: ListChecks, perm: 'narration.jobs', countKey: 'jobs_error' },
       { href: '/mod/nodes', label: 'Ноды', icon: Server, perm: 'nodes.manage' },
       { href: '/mod/storage', label: 'Хранилище', icon: HardDrive, perm: 'storage.manage' },

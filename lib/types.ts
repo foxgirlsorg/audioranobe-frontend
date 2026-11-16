@@ -930,6 +930,50 @@ export interface NarrationSettings {
   has_token: boolean;
 }
 
+/** AI stress settings (GET/PUT /admin/stress-settings). The key itself is never returned. */
+export interface StressSettings {
+  base_url: string;
+  model: string;
+  temperature: number | null;
+  top_p: number | null;
+  max_tokens: number;
+  frequency_penalty: number | null;
+  presence_penalty: number | null;
+  seed: number | null;
+  reasoning_effort: string | null;
+  /** JSON object merged into the request body, '' = none. */
+  extra: string;
+  timeout_seconds: number;
+  chunk_chars: number;
+  /** '' = the default prompt. */
+  system_prompt: string;
+  has_key: boolean;
+  default_prompt: string;
+  usage: { tokens_in: number; tokens_out: number; chapters_done: number };
+}
+
+export interface StressTestResult {
+  text: string;
+  fixes: number;
+  tokens_in: number;
+  tokens_out: number;
+  raw: string[];
+}
+
+export type StressJobStatus = 'queued' | 'running' | 'done' | 'error';
+
+/** Per-title AI stress status (GET /panel/titles/{id}/stress). */
+export interface TitleStress {
+  configured: boolean;
+  jobs: {
+    chapter_id: number;
+    status: StressJobStatus;
+    fixes: number;
+    error: string | null;
+    updated_at: number;
+  }[];
+}
+
 export interface BackupSchedule {
   enabled: boolean;
   frequency: 'daily' | 'weekly' | 'interval';

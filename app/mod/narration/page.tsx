@@ -6,18 +6,30 @@ import { api } from '@/lib/api';
 import { errMsg, useToast } from '@/lib/toast';
 import type { ModNarratorList, NarrationSettings } from '@/lib/types';
 import { ModShell, ErrorPanel } from '../modnav';
+import { useAuth } from '@/lib/auth';
 import Select from '@/components/Select/Select';
 import Toggle from '@/components/Toggle/Toggle';
 import Spinner from '@/components/Spinner/Spinner';
+import StressAiPanel from './StressAiPanel';
 import styles from './page.module.css';
 
 const VOICES = ['xenia', 'baya', 'kseniya', 'aidar', 'eugene', 'random'];
 
 export default function NarrationSettingsPage() {
   return (
-    <ModShell title="Настройки озвучки" perm="narration.manage">
-      <NarrationSettingsInner />
+    <ModShell title="Настройки озвучки" anyPerm={['narration.manage', 'stress.settings']}>
+      <NarrationSettingsPageInner />
     </ModShell>
+  );
+}
+
+function NarrationSettingsPageInner() {
+  const { can } = useAuth();
+  return (
+    <div className={styles.wrap}>
+      {can('narration.manage') ? <NarrationSettingsInner /> : null}
+      {can('stress.settings') ? <StressAiPanel /> : null}
+    </div>
   );
 }
 
@@ -101,7 +113,7 @@ function NarrationSettingsInner() {
   }
 
   return (
-    <div className={styles.wrap}>
+    <>
       <p className={styles.lead}>
         Импорт книг из внешнего каталога и озвучка в браузере слушателя. Голос, пауза и объявление глав — значения по умолчанию: слушатель может изменить их у себя.
       </p>
@@ -229,6 +241,6 @@ function NarrationSettingsInner() {
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }
