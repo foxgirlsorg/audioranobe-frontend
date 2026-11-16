@@ -960,6 +960,7 @@ export interface StressSettings {
   include_readings: boolean;
   /** '' = the default English prompt. */
   english_prompt: string;
+  overrides: { from: string; to: string }[];
   has_key: boolean;
   default_prompt: string;
   default_prompt_all: string;

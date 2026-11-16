@@ -83,6 +83,7 @@ export default function StressAiPanel() {
   const [models, setModels] = useState<string[]>([]);
   const [modelsBusy, setModelsBusy] = useState(false);
   const [testText, setTestText] = useState('');
+  const [overrides, setOverrides] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<StressTestResult | null>(null);
 
@@ -92,7 +93,9 @@ export default function StressAiPanel() {
     setError(null);
     api<StressSettings>('/admin/stress-settings')
       .then((s) => {
-        if (alive) setCfg(s);
+        if (!alive) return;
+        setCfg(s);
+        setOverrides(s.overrides.map((o) => `${o.from} > ${o.to}`).join('\n'));
       })
       .catch((e) => {
         if (alive) setError(errMsg(e));
@@ -152,6 +155,11 @@ export default function StressAiPanel() {
         hint_homographs: cfg.hint_homographs,
         include_readings: cfg.include_readings,
         english_prompt: cfg.english_prompt,
+        overrides: overrides
+          .split('\n')
+          .map((line) => line.split('>').map((s) => s.trim()))
+          .filter((p) => p.length === 2 && p[0] !== '' && p[1] !== '')
+          .map(([from, to]) => ({ from, to })),
       };
       if (clearKey) body.api_key = '';
       else if (apiKey.trim() !== '') body.api_key = apiKey.trim();
@@ -357,6 +365,22 @@ export default function StressAiPanel() {
           disabled={!cfg.english}
         />
         <span className={styles.hint}>Пусто — используется стандартный промпт.</span>
+      </div>
+
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor="stress-overrides">
+          Замены перед озвучкой
+        </label>
+        <textarea
+          id="stress-overrides"
+          className={`textarea ${styles.promptArea}`}
+          placeholder="секс > сэкс"
+          value={overrides}
+          onChange={(e) => setOverrides(e.target.value)}
+        />
+        <span className={styles.hint}>
+          По одной на строку: «буквы &gt; как читать». Действуют только при озвучке и внутри любых слов (секс → сэкс и в «сексуальный»), текст книги не меняется. Ударение в замене можно задать знаком «+».
+        </span>
       </div>
 
       <div className={styles.field}>
