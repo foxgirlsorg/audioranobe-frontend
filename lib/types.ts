@@ -947,14 +947,34 @@ export interface StressSettings {
   chunk_chars: number;
   /** '' = the default prompt. */
   system_prompt: string;
+  /** 'all' = every word; 'homographs' = only the homodict words (v1). */
+  scope: 'all' | 'homographs';
+  /** 'all' = pin a stress mark on every word of 2+ vowels; 'changed' = only homographs and corrected words. */
+  pin: 'all' | 'changed';
+  passes: number;
+  english: boolean;
+  names: boolean;
+  context_chars: number;
+  include_title: boolean;
+  hint_homographs: boolean;
+  include_readings: boolean;
+  /** '' = the default English prompt. */
+  english_prompt: string;
   has_key: boolean;
   default_prompt: string;
+  default_prompt_all: string;
+  default_prompt_homographs: string;
+  default_english_prompt: string;
   usage: { tokens_in: number; tokens_out: number; chapters_done: number };
 }
 
 export interface StressTestResult {
   text: string;
   fixes: number;
+  /** English word (lowercase) -> Russian transcription found by the model. */
+  lexicon: Record<string, string>;
+  /** Stress marks written into the text (pin mode). */
+  pinned: number;
   tokens_in: number;
   tokens_out: number;
   raw: string[];

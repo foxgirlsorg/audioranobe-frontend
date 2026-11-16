@@ -17,6 +17,22 @@ const EFFORTS = [
   { value: 'high', label: 'high' },
 ];
 
+const SCOPES = [
+  { value: 'all', label: 'Все слова' },
+  { value: 'homographs', label: 'Только омографы' },
+];
+
+const PINS = [
+  { value: 'all', label: 'Закреплять все ударения' },
+  { value: 'changed', label: 'Только исправленные' },
+];
+
+const PASSES = [
+  { value: '1', label: '1' },
+  { value: '2', label: '2' },
+  { value: '3', label: '3' },
+];
+
 const numOrNull = (s: string): number | null => (s.trim() === '' ? null : Number(s));
 
 function NumField({
@@ -126,6 +142,16 @@ export default function StressAiPanel() {
         timeout_seconds: cfg.timeout_seconds,
         chunk_chars: cfg.chunk_chars,
         system_prompt: cfg.system_prompt,
+        scope: cfg.scope,
+        pin: cfg.pin,
+        passes: cfg.passes,
+        english: cfg.english,
+        names: cfg.names,
+        context_chars: cfg.context_chars,
+        include_title: cfg.include_title,
+        hint_homographs: cfg.hint_homographs,
+        include_readings: cfg.include_readings,
+        english_prompt: cfg.english_prompt,
       };
       if (clearKey) body.api_key = '';
       else if (apiKey.trim() !== '') body.api_key = apiKey.trim();
@@ -167,6 +193,7 @@ export default function StressAiPanel() {
   }
 
   const { usage } = cfg;
+  const scopeDefault = cfg.scope === 'all' ? cfg.default_prompt_all : cfg.default_prompt_homographs;
 
   return (
     <div className={`glass-panel ${styles.panel}`}>
@@ -263,6 +290,75 @@ export default function StressAiPanel() {
         <NumField id="stress-chunk" label="Размер куска, знаков (2000–60000)" value={cfg.chunk_chars} onChange={(v) => patch({ chunk_chars: v ?? 0 })} min={2000} max={60000} />
       </div>
 
+      <div className={styles.row}>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="stress-scope">
+            Охват
+          </label>
+          <Select id="stress-scope" block value={cfg.scope} options={SCOPES} onChange={(v) => patch({ scope: v as StressSettings['scope'] })} />
+        </div>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="stress-pin">
+            Запись в текст
+          </label>
+          <Select id="stress-pin" block value={cfg.pin} options={PINS} onChange={(v) => patch({ pin: v as StressSettings['pin'] })} />
+        </div>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor="stress-passes">
+            Проходов модели (1–3)
+          </label>
+          <Select id="stress-passes" block value={String(cfg.passes)} options={PASSES} onChange={(v) => patch({ passes: Number(v) })} />
+        </div>
+        <NumField id="stress-context" label="Контекст, знаков (0–4000)" value={cfg.context_chars} onChange={(v) => patch({ context_chars: v ?? 0 })} min={0} max={4000} />
+      </div>
+
+      <div className={styles.field}>
+        <label className={styles.clearRow}>
+          <input type="checkbox" checked={cfg.include_title} onChange={(e) => patch({ include_title: e.target.checked })} />
+          Передавать название книги и главы
+        </label>
+        <label className={styles.clearRow}>
+          <input type="checkbox" checked={cfg.hint_homographs} onChange={(e) => patch({ hint_homographs: e.target.checked })} />
+          Подсказывать омографы из куска
+        </label>
+        <label className={styles.clearRow}>
+          <input type="checkbox" checked={cfg.english} onChange={(e) => patch({ english: e.target.checked })} />
+          Английские слова — английским произношением
+        </label>
+        {cfg.scope === 'homographs' ? (
+          <>
+            <label className={styles.clearRow}>
+              <input type="checkbox" checked={cfg.names} onChange={(e) => patch({ names: e.target.checked })} />
+              Имена собственные (только омографы)
+            </label>
+            <label className={styles.clearRow}>
+              <input type="checkbox" checked={cfg.include_readings} onChange={(e) => patch({ include_readings: e.target.checked })} />
+              Передавать варианты чтения омографов
+            </label>
+          </>
+        ) : null}
+      </div>
+
+      <div className={styles.field}>
+        <div className={styles.headRow}>
+          <label className={styles.label} htmlFor="stress-english-prompt">
+            Промпт для английских слов
+          </label>
+          <button type="button" className="btn btn-ghost" onClick={() => patch({ english_prompt: cfg.default_english_prompt })}>
+            <RotateCcw size={15} />
+            Вернуть по умолчанию
+          </button>
+        </div>
+        <textarea
+          id="stress-english-prompt"
+          className={`textarea ${styles.promptArea}`}
+          value={cfg.english_prompt}
+          onChange={(e) => patch({ english_prompt: e.target.value })}
+          disabled={!cfg.english}
+        />
+        <span className={styles.hint}>Пусто — используется стандартный промпт.</span>
+      </div>
+
       <div className={styles.field}>
         <label className={styles.label} htmlFor="stress-extra">
           Доп. параметры запроса (JSON-объект)
@@ -285,7 +381,7 @@ export default function StressAiPanel() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => patch({ system_prompt: cfg.default_prompt })}
+            onClick={() => patch({ system_prompt: scopeDefault })}
           >
             <RotateCcw size={15} />
             Вернуть по умолчанию
@@ -328,7 +424,15 @@ export default function StressAiPanel() {
         </div>
         {testResult ? (
           <>
-            <span className={styles.hint}>{`Расставлено ударений: ${testResult.fixes} · токенов: ${testResult.tokens_in} / ${testResult.tokens_out}`}</span>
+            <span className={styles.hint}>
+              {`Исправлено: ${testResult.fixes} · закреплено ударений: ${testResult.pinned} · английских слов: ${Object.keys(testResult.lexicon).length} · токенов: ${testResult.tokens_in} / ${testResult.tokens_out}`}
+            </span>
+            {Object.keys(testResult.lexicon).length > 0 ? (
+              <div className={styles.field}>
+                <span className={styles.label}>Английские слова</span>
+                <p className={styles.result}>{Object.entries(testResult.lexicon).map(([w, r]) => `${w} → ${r}`).join(' · ')}</p>
+              </div>
+            ) : null}
             <div className={styles.field}>
               <span className={styles.label}>Результат</span>
               <p className={styles.result}>{testResult.text}</p>
