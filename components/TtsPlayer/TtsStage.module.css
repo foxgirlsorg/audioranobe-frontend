@@ -75,7 +75,7 @@
 .scroll {
   position: relative;
   overflow-y: auto;
-  padding: 30% 40px;
+  padding: 40vh 40px;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
   mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
@@ -296,7 +296,7 @@
     --fs: 21px;
   }
   .scroll {
-    padding: 34% 20px;
+    padding: 40vh 20px;
   }
   .rhead {
     padding: 10px 12px;
