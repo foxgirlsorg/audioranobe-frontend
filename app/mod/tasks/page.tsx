@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ListChecks, Loader2, RotateCcw, Undo2 } from 'lucide-react';
+import { Eye, ListChecks, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
@@ -14,7 +14,15 @@ import Pagination from '@/components/Pagination/Pagination';
 import Spinner from '@/components/Spinner/Spinner';
 import EmptyState from '@/components/EmptyState/EmptyState';
 import Tabs from '@/components/Tabs/Tabs';
+import StressLiveModal from '@/components/StressLive/StressLiveModal';
 import styles from './page.module.css';
+
+const KIND_LABELS: Record<NarrationJob['kind'], string> = {
+  narration: 'Озвучка',
+  convert: 'Конвертация',
+  import: 'Импорт',
+  stress: 'Ударения ИИ',
+};
 
 const FILTERS: { key: '' | JobStatus; label: string }[] = [
   { key: 'error', label: 'С ошибкой' },
@@ -35,7 +43,9 @@ export default function TasksPage() {
 function TasksInner() {
   const { toast } = useToast();
   // Releasing a live claim is a node-operator action, not general job triage.
-  const canRequeue = useAuth().can('nodes.manage');
+  const { can } = useAuth();
+  const canRequeue = can('nodes.manage');
+  const canStress = can('stress.run');
   const [status, setStatus] = useState<'' | JobStatus>('error');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<NarrationJobList | null>(null);
@@ -43,6 +53,7 @@ function TasksInner() {
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [watching, setWatching] = useState<NarrationJob | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -59,14 +70,17 @@ function TasksInner() {
 
   useEffect(() => load(), [load]);
 
-  const run = async (job: NarrationJob, action: 'retry' | 'requeue') => {
+  const run = async (job: NarrationJob, action: 'retry' | 'requeue' | 'cancel') => {
     const key = `${job.kind}-${job.id}`;
     if (retrying) return;
     setRetrying(key);
     try {
-      const base = job.kind === 'convert' ? '/mod/convert-jobs' : job.kind === 'import' ? '/mod/import-jobs' : '/mod/narration-jobs';
-      await api(`${base}/${job.id}/${action}`, { method: 'POST' });
-      toast(action === 'requeue' ? 'Задача возвращена в очередь' : 'Задача перезапущена', 'ok');
+      if (job.kind === 'stress') {
+        await api(action === 'cancel' ? '/panel/stress/cancel' : '/panel/stress', { method: 'POST', body: { ids: [job.id] } });
+      } else {
+        await api(`/mod/${job.kind}-jobs/${job.id}/${action}`, { method: 'POST' });
+      }
+      toast(action === 'requeue' ? 'Задача возвращена в очередь' : action === 'cancel' ? 'Задача отменена' : 'Задача перезапущена', 'ok');
       setNonce((n) => n + 1);
     } catch (e) {
       toast(errMsg(e), 'error');
@@ -113,11 +127,11 @@ function TasksInner() {
                   </Link>
                   <span className={styles.jobMeta}>
                     <span className={`${styles.kindChip}${job.kind === 'convert' ? ` ${styles.kindConvert}` : ''}`}>
-                      {job.kind === 'convert' ? 'Конвертация' : job.kind === 'import' ? 'Импорт' : 'Озвучка'}
+                      {KIND_LABELS[job.kind]}
                     </span>
                     {job.kind === 'import' && job.progress
                       ? `Текст: ${job.progress.done} из ${job.progress.total} глав`
-                      : `Том ${job.volume || '—'} · Глава ${job.number}${job.name ? ` · ${job.name}` : ''}`}
+                      : `Том ${job.volume || '—'} · Глава ${job.number}${job.name ? ` · ${job.name}` : ''}${job.kind === 'stress' && job.status === 'done' ? ` · исправлений: ${job.fixes ?? 0}` : ''}`}
                   </span>
                   {job.error ? <span className={styles.jobError} title={job.error}>{job.error}</span> : null}
                   {job.retry_at ? (
@@ -130,7 +144,13 @@ function TasksInner() {
                 <div className={styles.rowSide}>
                   {job.attempts > 0 ? <span className={styles.attempts}>попыток: {job.attempts}</span> : null}
                   <StatusBadge status={job.status} />
-                  {job.status === 'error' ? (
+                  {job.kind === 'stress' && canStress ? (
+                    <button type="button" className="btn btn-ghost" onClick={() => setWatching(job)}>
+                      <Eye size={14} />
+                      Смотреть
+                    </button>
+                  ) : null}
+                  {(job.kind === 'stress' ? canStress && (job.status === 'error' || job.status === 'processing') : job.status === 'error') ? (
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -141,7 +161,18 @@ function TasksInner() {
                       Перезапустить
                     </button>
                   ) : null}
-                  {job.status === 'processing' && canRequeue ? (
+                  {job.kind === 'stress' && (job.status === 'queued' || job.status === 'processing') && canStress ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => run(job, 'cancel')}
+                      disabled={retrying === `${job.kind}-${job.id}`}
+                    >
+                      {retrying === `${job.kind}-${job.id}` ? <Loader2 size={14} className={styles.spin} /> : <X size={14} />}
+                      Отменить
+                    </button>
+                  ) : null}
+                  {job.status === 'processing' && canRequeue && (job.kind === 'narration' || job.kind === 'convert') ? (
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -162,6 +193,13 @@ function TasksInner() {
           </div>
         </>
       )}
+      {watching ? (
+        <StressLiveModal
+          chapterId={watching.id}
+          title={`${watching.title.name} · Том ${watching.volume || '—'} · Глава ${watching.number}`}
+          onClose={() => setWatching(null)}
+        />
+      ) : null}
     </div>
   );
 }

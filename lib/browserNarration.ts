@@ -17,6 +17,9 @@ export const NARRATION_SAMPLE_RATE = 48000;
 /** Stored chapter text carries AI stress marks as U+0301; listeners and the device voice never see them. */
 export const stripStress = (s: string): string => s.replace(/[\u0301\u0308]/g, '');
 
+/** What the device voice gets: no stress marks, and a marked е spelled as the ё it is read as. */
+export const deviceText = (s: string): string => stripStress(s.replace(/е\u0308/g, 'ё').replace(/Е\u0308/g, 'Ё'));
+
 export type NarrationEngineId = 'silero' | 'device';
 
 export interface NarrationEngineInfo {
@@ -346,7 +349,7 @@ function playDevice(text: string): NarrationPlayback {
     const voice = await russianVoice();
     if (!voice) throw new Error('На устройстве нет русского голоса');
     synth.cancel();
-    const pieces = speechPieces(stripStress(text));
+    const pieces = speechPieces(deviceText(text));
     await new Promise<void>((resolve, reject) => {
       pieces.forEach((piece, i) => {
         const u = new SpeechSynthesisUtterance(piece);

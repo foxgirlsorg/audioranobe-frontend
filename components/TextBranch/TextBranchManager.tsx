@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, Pencil, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 import { errMsg, useToast } from '@/lib/toast';
 import { useAuth } from '@/lib/auth';
@@ -11,6 +11,7 @@ import Spinner from '@/components/Spinner/Spinner';
 import Toggle from '@/components/Toggle/Toggle';
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog';
 import { announcementLine } from '@/lib/ttsMode';
+import StressLiveModal from '@/components/StressLive/StressLiveModal';
 import BookImportModal from './BookImportModal';
 import TextEditorModal from './TextEditorModal';
 import { AddChapterModal, EditVolumeModal, MoveModal, type VolumeOption } from './TextDialogs';
@@ -25,8 +26,20 @@ const minutes = (chars: number): string => {
   const s = Math.round(chars / CPS);
   return s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`;
 };
-const stressLabel = (j: StressJob): string =>
-  j.status === 'queued' ? 'в очереди' : j.status === 'running' ? 'обработка' : j.status === 'done' ? `ударения: ${j.fixes}` : 'ошибка';
+const aiBusy = (j?: StressJob): boolean => j?.status === 'queued' || j?.status === 'running';
+const aiChecked = (c: TextChapter, j?: StressJob): boolean => j?.checked_at != null && c.updated_at <= j.checked_at;
+const aiNote = (c: TextChapter, j?: StressJob): string => {
+  if (!j) return '';
+  if (j.status === 'queued') return 'в очереди на проверку ИИ';
+  if (j.status === 'running') return 'ИИ проверяет…';
+  if (j.status === 'error') return 'ошибка проверки ИИ';
+  if (j.checked_at == null) return '';
+  return aiChecked(c, j) ? `проверено ИИ, исправлений: ${j.fixes}` : 'текст изменён после проверки ИИ';
+};
+const aiAction = (c: TextChapter, j?: StressJob): string =>
+  j?.status === 'queued' ? 'В очереди на проверку ИИ'
+    : j?.status === 'running' ? 'ИИ проверяет главу. Нажмите, чтобы начать заново'
+      : aiChecked(c, j) ? 'Проверить ударения ИИ ещё раз' : 'Проверить ударения ИИ';
 const date = (ts: number): string => new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 
 interface VolumeGroup {
@@ -76,9 +89,11 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
   const canStress = can('stress.run');
   const [stress, setStress] = useState<TitleStress | null>(null);
   const [stressAsk, setStressAsk] = useState<number[] | null>(null);
+  const [watching, setWatching] = useState<TextChapter | null>(null);
+  const [skipChecked, setSkipChecked] = useState(true);
   const stressRef = useRef<TitleStress | null>(null);
   const stressJobs = useMemo(() => new Map((stress?.jobs ?? []).map((j) => [j.chapter_id, j])), [stress]);
-  const stressInFlight = stress?.jobs.some((j) => j.status === 'queued' || j.status === 'running') ?? false;
+  const stressInFlight = stress?.jobs.some(aiBusy) ?? false;
   const stressReady = stress?.configured ?? false;
   const stressTip = stress && !stress.configured ? 'ИИ не настроен' : undefined;
 
@@ -87,7 +102,7 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
     try {
       const r = await api<TitleStress>(`/panel/titles/${title.id}/stress`);
       const prev = stressRef.current;
-      const wasBusy = new Set((prev?.jobs ?? []).filter((j) => j.status === 'queued' || j.status === 'running').map((j) => j.chapter_id));
+      const wasBusy = new Set((prev?.jobs ?? []).filter(aiBusy).map((j) => j.chapter_id));
       const finished = r.jobs.some((j) => j.status === 'done' && wasBusy.has(j.chapter_id));
       stressRef.current = r;
       setStress(r);
@@ -206,6 +221,23 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
 
   const picked = [...selected];
   const editable = chapters.filter((c) => !c.removed);
+  const queuedPicked = picked.filter((id) => aiBusy(stressJobs.get(id)));
+  const stressFresh = new Set(chapters.filter((c) => aiChecked(c, stressJobs.get(c.id))).map((c) => c.id));
+  const askUnchecked = (stressAsk ?? []).filter((id) => !stressFresh.has(id));
+  const askMixed = askUnchecked.length > 0 && askUnchecked.length < (stressAsk?.length ?? 0);
+  const askIds = askMixed && skipChecked ? askUnchecked : stressAsk ?? [];
+  const aiButton = (label: string, ids: number[]) => (
+    <button
+      type="button"
+      className={styles.iconBtn}
+      disabled={busy || !stressReady || ids.length === 0}
+      title={stressTip ?? label}
+      aria-label={label}
+      onClick={() => setStressAsk(ids)}
+    >
+      <Sparkles size={14} />
+    </button>
+  );
   const editIndex = editing ? editable.findIndex((c) => c.id === editing.id) : -1;
   const editorCaption = (c: TextChapter): string =>
     `${title.volume_label} ${chapterNumberLabel(c.volume_number)} · глава ${chapterNumberLabel(c.number, c.number_end)} · AudioRanobe AI`;
@@ -257,17 +289,7 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
         >
           Обновить из источника
         </button>
-        {canStress ? (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={busy || !stressReady}
-            title={stressTip}
-            onClick={() => setStressAsk(chapters.filter((c) => !c.removed).map((c) => c.id))}
-          >
-            Ударения ИИ: вся книга
-          </button>
-        ) : null}
+        {canStress && editable.length > 1 ? aiButton('Проверить ударения ИИ во всей книге', editable.map((c) => c.id)) : null}
         <button type="button" className="btn btn-ghost" disabled={volumeOptions.length === 0} onClick={() => setAdding(true)}>
           Добавить главу
         </button>
@@ -298,7 +320,7 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
               <button type="button" className={styles.volToggle} onClick={() => toggleOpen(g)} aria-expanded={isOpen(g)}>
                 {isOpen(g) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                 <h3>{`${title.volume_label} ${chapterNumberLabel(g.number)}`}{g.name ? ` · ${g.name}` : ''}</h3>
-                <span>{`${live.length} гл. · ${live.reduce((a, c) => a + c.chars, 0).toLocaleString('ru-RU')} зн.`}</span>
+                <span>{`${live.length} гл. · ${live.reduce((a, c) => a + c.chars, 0).toLocaleString('ru-RU')} зн.${live.some((c) => stressFresh.has(c.id)) ? ` · проверено ИИ: ${live.filter((c) => stressFresh.has(c.id)).length} из ${live.length}` : ''}`}</span>
               </button>
               <button
                 type="button"
@@ -307,17 +329,9 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
               >
                 {`Править ${title.volume_label.toLowerCase()}`}
               </button>
-              {canStress ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy || !stressReady || live.length === 0}
-                  title={stressTip}
-                  onClick={() => setStressAsk(live.map((c) => c.id))}
-                >
-                  Ударения ИИ
-                </button>
-              ) : null}
+              {canStress && live.length > 1
+                ? aiButton(`Проверить ударения ИИ: ${title.volume_label.toLowerCase()} ${chapterNumberLabel(g.number)}`, live.map((c) => c.id))
+                : null}
             </div>
             {isOpen(g)
               ? g.chapters.map((c) => (
@@ -341,8 +355,18 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
                           'текст удалён'
                         ) : (
                           <>
-                            {c.edited ? <><Pencil size={11} aria-hidden="true" />{' изменён вручную · '}</> : null}
+                            {c.edited && !stressFresh.has(c.id) ? <><Pencil size={11} aria-hidden="true" />{' изменён вручную · '}</> : null}
                             {date(c.updated_at)}
+                            {aiNote(c, stressJobs.get(c.id)) ? (
+                              <button
+                                type="button"
+                                className={stressJobs.get(c.id)?.status === 'error' ? `${styles.aiNote} ${styles.aiErr}` : styles.aiNote}
+                                title={stressJobs.get(c.id)?.error ?? 'Показать, что делает ИИ'}
+                                onClick={() => setWatching(c)}
+                              >
+                                {aiNote(c, stressJobs.get(c.id))}
+                              </button>
+                            ) : null}
                           </>
                         )}
                       </small>
@@ -353,14 +377,6 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
                     </span>
                     <span className={styles.act}>
                       {!c.removed && !c.enabled ? <em className={styles.offTag}>Отключена</em> : null}
-                      {!c.removed && stressJobs.has(c.id) ? (
-                        <em
-                          className={stressJobs.get(c.id)?.status === 'error' ? `${styles.stressTag} ${styles.stressErr}` : styles.stressTag}
-                          title={stressJobs.get(c.id)?.status === 'error' ? stressJobs.get(c.id)?.error ?? undefined : undefined}
-                        >
-                          {stressLabel(stressJobs.get(c.id) as StressJob)}
-                        </em>
-                      ) : null}
                       {c.removed ? (
                         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirm({ ids: [c.id], action: 'resync' })}>
                           Восстановить
@@ -370,9 +386,18 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
                           <button type="button" className={styles.iconBtn} title="Править текст" aria-label="Править текст" onClick={() => setEditing(c)}>
                             <Pencil size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run([c.id], c.enabled ? 'disable' : 'enable')}>
-                            {c.enabled ? 'Отключить' : 'Включить'}
-                          </button>
+                          {canStress ? (
+                            <button
+                              type="button"
+                              className={stressFresh.has(c.id) ? `${styles.iconBtn} ${styles.aiDone}` : styles.iconBtn}
+                              disabled={busy || !stressReady || stressJobs.get(c.id)?.status === 'queued'}
+                              title={stressTip ?? aiAction(c, stressJobs.get(c.id))}
+                              aria-label={aiAction(c, stressJobs.get(c.id))}
+                              onClick={() => void startStress([c.id])}
+                            >
+                              {aiBusy(stressJobs.get(c.id)) ? <Loader2 size={14} className={styles.spin} /> : <Sparkles size={14} />}
+                            </button>
+                          ) : null}
                         </>
                       )}
                     </span>
@@ -407,16 +432,10 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setMoving(picked)}>{`Переместить в ${title.volume_label.toLowerCase()}…`}</button>
           {canStress ? (
             <>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy || !stressReady}
-                title={stressTip}
-                onClick={() => setStressAsk(picked.filter((id) => editable.some((c) => c.id === id)))}
-              >
-                Ударения ИИ
-              </button>
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void cancelStress(picked)}>Отменить ИИ</button>
+              {aiButton('Проверить ударения ИИ в выбранных главах', picked.filter((id) => editable.some((c) => c.id === id)))}
+              {queuedPicked.length > 0 ? (
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void cancelStress(queuedPicked)}>Отменить проверку ИИ</button>
+              ) : null}
             </>
           ) : null}
           <span className={styles.grow} />
@@ -441,10 +460,24 @@ export default function TextBranchManager({ title, onReload }: { title: TitleFul
       <ConfirmDialog
         open={stressAsk !== null}
         onClose={() => setStressAsk(null)}
-        onConfirm={() => stressAsk && void startStress(stressAsk)}
-        title={`Ударения ИИ: глав ${stressAsk?.length ?? 0}`}
-        body="Главы встанут в очередь, и ИИ расставит ударения в тексте. Обрабатывается одна глава за раз, статус виден у каждой главы."
+        onConfirm={() => void startStress(askIds)}
+        title={`Проверить ударения ИИ: глав ${askIds.length}`}
+        body={
+          <>
+            ИИ проверит ударения и сохранит результат в тексте глав. Главы обрабатываются по одной, статус виден у каждой.
+            {askMixed ? (
+              <label className={styles.askCheck}>
+                <input type="checkbox" checked={skipChecked} onChange={(e) => setSkipChecked(e.target.checked)} />
+                {`Пропустить уже проверенные: ${(stressAsk?.length ?? 0) - askUnchecked.length}`}
+              </label>
+            ) : stressAsk && stressAsk.length > 0 && askUnchecked.length === 0 ? ' Все эти главы уже проверены и будут проверены заново.' : null}
+          </>
+        }
       />
+
+      {watching ? (
+        <StressLiveModal chapterId={watching.id} title={editorCaption(watching)} onClose={() => setWatching(null)} />
+      ) : null}
 
       {adding ? (
         <AddChapterModal

@@ -10,6 +10,7 @@ import {
   onNarrationProgress,
   removeSilero,
   splitParagraphs,
+  stripStress,
   type NarrationEngineId,
   type NarrationEngineInfo,
 } from '@/lib/browserNarration';
@@ -188,6 +189,7 @@ export function useTtsMode({
   rateRef.current = rate;
 
   const sentences = useMemo(() => paras.flat(), [paras]);
+  const lengths = useMemo(() => sentences.map((s) => stripStress(s).length), [sentences]);
   const paraStart = useMemo(() => {
     const out: number[] = [];
     let n = 0;
@@ -201,17 +203,17 @@ export function useTtsMode({
   const starts = useMemo(() => {
     const out: number[] = [];
     let c = 0;
-    for (const t of sentences) { out.push(c / (cps * rate)); c += t.length; }
+    for (const n of lengths) { out.push(c / (cps * rate)); c += n; }
     out.push(c / (cps * rate));
     return out;
-  }, [sentences, cps, rate]);
+  }, [lengths, cps, rate]);
   const duration = starts[starts.length - 1] ?? 0;
   const progress = useMemo(() => {
     let chars = 0;
     const upTo = finished ? sentences.length : idx;
-    for (let i = annLen; i < upTo; i++) chars += sentences[i].length + 1;
+    for (let i = annLen; i < upTo; i++) chars += lengths[i] + 1;
     return chars / STORED_CPS;
-  }, [sentences, idx, finished, annLen]);
+  }, [sentences, lengths, idx, finished, annLen]);
   const sentenceLen = (starts[idx + 1] ?? duration) - (starts[idx] ?? 0);
   const position = finished ? duration : Math.min(duration, (starts[idx] ?? 0) + Math.min(smooth, sentenceLen));
 
@@ -377,7 +379,7 @@ export function useTtsMode({
       let chars = 0;
       for (let i = annLen; i < sentences.length && chars / STORED_CPS < resumeRef.current; i++) {
         start = i;
-        chars += sentences[i].length + 1;
+        chars += lengths[i] + 1;
       }
       resumeRef.current = 0;
       if (start > 0) {
@@ -389,7 +391,7 @@ export function useTtsMode({
       autoplayRef.current = false;
       play(start);
     }
-  }, [sentences, play, annLen]);
+  }, [sentences, lengths, play, annLen]);
 
   const pauseNow = useCallback(() => {
     if (!playingRef.current) return;

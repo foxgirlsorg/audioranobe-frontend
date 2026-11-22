@@ -892,9 +892,9 @@ export interface OrderStatus {
   next_at: string | null;
 }
 
-/** A narration/convert queue task (GET /mod/narration-jobs). */
+/** A task of the mod queue (GET /mod/narration-jobs). For kind 'stress' the id is the chapter id. */
 export interface NarrationJob {
-  kind: 'narration' | 'convert' | 'import';
+  kind: 'narration' | 'convert' | 'import' | 'stress';
   id: number;
   title: { id: number; slug: string; name: string };
   volume: string;
@@ -912,6 +912,8 @@ export interface NarrationJob {
   progress?: { done: number; total: number };
   /** Import jobs: unix time of the next automatic attempt while the source is unreachable. */
   retry_at?: number | null;
+  /** Stress jobs: corrections of the last finished run. */
+  fixes?: number;
 }
 
 export interface NarrationJobList extends Paginated<NarrationJob> {
@@ -936,7 +938,6 @@ export interface StressSettings {
   model: string;
   temperature: number | null;
   top_p: number | null;
-  max_tokens: number;
   frequency_penalty: number | null;
   presence_penalty: number | null;
   seed: number | null;
@@ -992,7 +993,32 @@ export interface TitleStress {
     fixes: number;
     error: string | null;
     updated_at: number;
+    checked_at: number | null;
   }[];
+}
+
+/** What the AI is doing with a chapter (GET /panel/stress/{id}/live). */
+export interface StressLive {
+  status: StressJobStatus;
+  error: string | null;
+  fixes: number;
+  now: number;
+  live: {
+    phase: 'engine' | 'waiting' | 'thinking' | 'writing' | 'done' | 'error';
+    model: string;
+    chunk: number;
+    chunks: number;
+    pass: number;
+    passes: number;
+    started_at: number;
+    updated_at: number;
+    /** The last part of the model's thinking in the current call. */
+    reasoning: string;
+    reasoning_chars: number;
+    answer: string;
+    /** Answers of the finished calls. */
+    done: string;
+  } | null;
 }
 
 export interface BackupSchedule {

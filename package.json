@@ -3,7 +3,9 @@
   "version": "1.3.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/tts-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/tts-assets.mjs",
     "build": "next build",
     "start": "next start",
     "build:check": "node scripts/build-check.mjs"

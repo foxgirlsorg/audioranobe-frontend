@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '@/lib/api';
+import { stripStress } from '@/lib/browserNarration';
 import { errMsg, useToast } from '@/lib/toast';
 import { chapterNumberLabel } from '@/lib/format';
+import { toggleStress } from '@/lib/stressMarks';
 import type { TextChapter } from '@/lib/types';
 import Modal from '@/components/Modal/Modal';
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog';
@@ -45,6 +47,7 @@ export default function TextEditorModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [discard, setDiscard] = useState<null | (() => void)>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -64,7 +67,7 @@ export default function TextEditorModal({
 
   const dirty = original !== null && text !== original;
   const stats = useMemo(() => {
-    const t = text.trim();
+    const t = stripStress(text).trim();
     return {
       chars: t.length,
       words: t ? t.split(/\s+/).length : 0,
@@ -97,16 +100,42 @@ export default function TextEditorModal({
     }
   }, [dirty, saving, text, chapter.id, toast, onSaved]);
 
+  const applyStress = useCallback(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.focus();
+    const r = toggleStress(ta.value, ta.selectionStart, ta.selectionEnd);
+    if (!r) {
+      toast('Поставьте курсор после гласной', 'error');
+      return;
+    }
+    ta.setSelectionRange(r.from, r.to);
+    const ok = r.insert === ''
+      ? document.execCommand('delete')
+      : document.execCommand('insertText', false, r.insert);
+    if (!ok) {
+      const v = ta.value;
+      setText(v.slice(0, r.from) + r.insert + v.slice(r.to));
+      requestAnimationFrame(() => ta.setSelectionRange(r.caret, r.caret));
+      return;
+    }
+    ta.setSelectionRange(r.caret, r.caret);
+  }, [toast]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void save();
       }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyB' && document.activeElement === taRef.current) {
+        e.preventDefault();
+        applyStress();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [save]);
+  }, [save, applyStress]);
 
   async function toggleEnabled(next: boolean) {
     setEnabled(next);
@@ -180,8 +209,19 @@ export default function TextEditorModal({
                 <div className={styles.edbar}>
                   <span>Прозвучит первой строкой:</span>
                   <span className={styles.pill}>{announcement}</span>
+                  <button
+                    type="button"
+                    className={`${styles.mbtn} ${styles.stressBtn}`}
+                    title="Поставить или убрать ударение у буквы перед курсором"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={applyStress}
+                  >
+                    Ударение
+                    <kbd>Ctrl B</kbd>
+                  </button>
                 </div>
                 <textarea
+                  ref={taRef}
                   className={styles.paper}
                   value={text}
                   spellCheck={false}

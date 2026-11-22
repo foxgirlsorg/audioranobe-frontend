@@ -74,11 +74,14 @@ function NumField({
 export default function StressAiPanel() {
   const { toast } = useToast();
   const [cfg, setCfg] = useState<StressSettings | null>(null);
+  const [saved, setSaved] = useState<StressSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const [saving, setSaving] = useState(false);
   const [apiKey, setApiKey] = useState('');
+  const [promptEdit, setPromptEdit] = useState<string | null>(null);
+  const [englishEdit, setEnglishEdit] = useState<string | null>(null);
   const [clearKey, setClearKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [modelsBusy, setModelsBusy] = useState(false);
@@ -95,6 +98,7 @@ export default function StressAiPanel() {
       .then((s) => {
         if (!alive) return;
         setCfg(s);
+        setSaved(s);
         setOverrides(s.overrides.map((o) => `${o.from} > ${o.to}`).join('\n'));
       })
       .catch((e) => {
@@ -128,15 +132,16 @@ export default function StressAiPanel() {
   };
 
   const save = async () => {
-    if (!cfg || saving) return;
+    if (!cfg || !saved || saving) return;
     setSaving(true);
+    const prompt = (promptEdit ?? cfg.system_prompt).trim();
+    const englishPrompt = (englishEdit ?? cfg.english_prompt).trim();
     try {
       const body: Record<string, unknown> = {
         base_url: cfg.base_url.trim(),
         model: cfg.model.trim(),
         temperature: cfg.temperature,
         top_p: cfg.top_p,
-        max_tokens: cfg.max_tokens,
         frequency_penalty: cfg.frequency_penalty,
         presence_penalty: cfg.presence_penalty,
         seed: cfg.seed,
@@ -144,7 +149,7 @@ export default function StressAiPanel() {
         extra: cfg.extra,
         timeout_seconds: cfg.timeout_seconds,
         chunk_chars: cfg.chunk_chars,
-        system_prompt: cfg.system_prompt,
+        system_prompt: [cfg.default_prompt_all, cfg.default_prompt_homographs].includes(prompt) ? '' : prompt,
         scope: cfg.scope,
         pin: cfg.pin,
         passes: cfg.passes,
@@ -154,18 +159,24 @@ export default function StressAiPanel() {
         include_title: cfg.include_title,
         hint_homographs: cfg.hint_homographs,
         include_readings: cfg.include_readings,
-        english_prompt: cfg.english_prompt,
+        english_prompt: englishPrompt === cfg.default_english_prompt ? '' : englishPrompt,
         overrides: overrides
           .split('\n')
           .map((line) => line.split('>').map((s) => s.trim()))
           .filter((p) => p.length === 2 && p[0] !== '' && p[1] !== '')
           .map(([from, to]) => ({ from, to })),
       };
+      for (const k of Object.keys(body)) {
+        if (JSON.stringify(body[k]) === JSON.stringify(saved[k as keyof StressSettings])) delete body[k];
+      }
       if (clearKey) body.api_key = '';
       else if (apiKey.trim() !== '') body.api_key = apiKey.trim();
 
       const next = await api<StressSettings>('/admin/stress-settings', { method: 'PUT', body });
       setCfg(next);
+      setSaved(next);
+      setPromptEdit(null);
+      setEnglishEdit(null);
       setApiKey('');
       setClearKey(false);
       toast('Настройки ИИ-ударений сохранены', 'ok');
@@ -275,7 +286,6 @@ export default function StressAiPanel() {
       <div className={styles.row}>
         <NumField id="stress-temp" label="Temperature" value={cfg.temperature} onChange={(v) => patch({ temperature: v })} min={0} max={2} step={0.05} />
         <NumField id="stress-top-p" label="Top p" value={cfg.top_p} onChange={(v) => patch({ top_p: v })} min={0} max={1} step={0.05} />
-        <NumField id="stress-max" label="Макс. токенов ответа" value={cfg.max_tokens} onChange={(v) => patch({ max_tokens: v ?? 0 })} min={1} />
         <NumField id="stress-freq" label="Штраф за частоту" value={cfg.frequency_penalty} onChange={(v) => patch({ frequency_penalty: v })} step={0.1} />
         <NumField id="stress-pres" label="Штраф за присутствие" value={cfg.presence_penalty} onChange={(v) => patch({ presence_penalty: v })} step={0.1} />
         <NumField id="stress-seed" label="Seed" value={cfg.seed} onChange={(v) => patch({ seed: v })} />
@@ -294,7 +304,7 @@ export default function StressAiPanel() {
             onChange={(v) => patch({ reasoning_effort: v || null })}
           />
         </div>
-        <NumField id="stress-timeout" label="Таймаут, с (10–600)" value={cfg.timeout_seconds} onChange={(v) => patch({ timeout_seconds: v ?? 0 })} min={10} max={600} />
+        <NumField id="stress-timeout" label="Таймаут молчания, с (10–600)" value={cfg.timeout_seconds} onChange={(v) => patch({ timeout_seconds: v ?? 0 })} min={10} max={600} />
         <NumField id="stress-chunk" label="Размер куска, знаков (2000–60000)" value={cfg.chunk_chars} onChange={(v) => patch({ chunk_chars: v ?? 0 })} min={2000} max={60000} />
       </div>
 
@@ -352,7 +362,7 @@ export default function StressAiPanel() {
           <label className={styles.label} htmlFor="stress-english-prompt">
             Промпт для английских слов
           </label>
-          <button type="button" className="btn btn-ghost" onClick={() => patch({ english_prompt: cfg.default_english_prompt })}>
+          <button type="button" className="btn btn-ghost" onClick={() => { setEnglishEdit(null); patch({ english_prompt: '' }); }}>
             <RotateCcw size={15} />
             Вернуть по умолчанию
           </button>
@@ -360,11 +370,11 @@ export default function StressAiPanel() {
         <textarea
           id="stress-english-prompt"
           className={`textarea ${styles.promptArea}`}
-          value={cfg.english_prompt}
-          onChange={(e) => patch({ english_prompt: e.target.value })}
+          value={englishEdit ?? (cfg.english_prompt || cfg.default_english_prompt)}
+          onChange={(e) => setEnglishEdit(e.target.value)}
           disabled={!cfg.english}
         />
-        <span className={styles.hint}>Пусто — используется стандартный промпт.</span>
+        <span className={styles.hint}>Если поле очистить, вернётся стандартный промпт.</span>
       </div>
 
       <div className={styles.field}>
@@ -405,7 +415,7 @@ export default function StressAiPanel() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => patch({ system_prompt: scopeDefault })}
+            onClick={() => { setPromptEdit(null); patch({ system_prompt: '' }); }}
           >
             <RotateCcw size={15} />
             Вернуть по умолчанию
@@ -414,10 +424,10 @@ export default function StressAiPanel() {
         <textarea
           id="stress-prompt"
           className={`textarea ${styles.promptArea}`}
-          value={cfg.system_prompt}
-          onChange={(e) => patch({ system_prompt: e.target.value })}
+          value={promptEdit ?? (cfg.system_prompt || scopeDefault)}
+          onChange={(e) => setPromptEdit(e.target.value)}
         />
-        <span className={styles.hint}>Пусто — используется стандартный промпт.</span>
+        <span className={styles.hint}>Если поле очистить, вернётся стандартный промпт.</span>
       </div>
 
       <span className={styles.hint}>
