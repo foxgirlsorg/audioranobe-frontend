@@ -92,6 +92,8 @@ export default function TitleEditPage({ params }: { params: { slug: string } }) 
   const [accessChecked, setAccessChecked] = useState(false);
 
   const [tab, setTab] = useState('info');
+  const [contentMounted, setContentMounted] = useState(false);
+  if (tab === 'content' && !contentMounted) setContentMounted(true);
   const [genreIds, setGenreIds] = useState<number[]>([]);
   const [author, setAuthor] = useState<Author | null>(null);
   const [narrationStatuses, setNarrationStatuses] = useState<Record<number, NarrationStatus>>({});
@@ -452,8 +454,10 @@ export default function TitleEditPage({ params }: { params: { slug: string } }) 
 
       {tab === 'illustrations' && canIllustrations ? <IllustrationManager title={title} /> : null}
 
-      {tab === 'content' ? (
-        <TitleContentManager title={title} onReload={reloadTitle} />
+      {contentMounted ? (
+        <div hidden={tab !== 'content'}>
+          <TitleContentManager title={title} onReload={reloadTitle} />
+        </div>
       ) : null}
 
       {tab === 'text' && canText ? <TextBranchManager title={title} onReload={reloadTitle} /> : null}

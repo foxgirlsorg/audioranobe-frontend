@@ -60,6 +60,90 @@ function decodeViewer(header: string): unknown | null {
   }
 }
 
+export interface UploadSnapshot {
+  count: number;
+  loaded: number;
+  total: number;
+  finished: number;
+}
+
+type UploadEntry = { loaded: number; total: number; done: boolean };
+const uploads = new Map<number, UploadEntry>();
+const uploadListeners = new Set<() => void>();
+let uploadSeq = 0;
+let uploadSnapshot: UploadSnapshot | null = null;
+
+function publishUploads() {
+  if ([...uploads.values()].every((u) => u.done)) uploads.clear();
+  let loaded = 0;
+  let total = 0;
+  let finished = 0;
+  for (const u of uploads.values()) {
+    if (u.done) finished++;
+    loaded += u.done ? u.total : Math.min(u.loaded, u.total);
+    total += u.total;
+  }
+  uploadSnapshot = uploads.size ? { count: uploads.size, finished, loaded, total } : null;
+  for (const fn of uploadListeners) fn();
+}
+
+export function subscribeUploads(fn: () => void): () => void {
+  uploadListeners.add(fn);
+  return () => {
+    uploadListeners.delete(fn);
+  };
+}
+
+/** Combined, byte-weighted progress of every upload since the page was last idle; null when idle. */
+export function getUploads(): UploadSnapshot | null {
+  return uploadSnapshot;
+}
+
+/** Register an upload of `total` bytes in the combined progress; finished entries stay counted until all are done. */
+export function trackUpload(total: number): { progress: (loaded: number) => void; done: () => void } {
+  const id = ++uploadSeq;
+  const entry: UploadEntry = { loaded: 0, total: Math.max(1, total), done: false };
+  uploads.set(id, entry);
+  publishUploads();
+  return {
+    progress(loaded) {
+      entry.loaded = loaded;
+      publishUploads();
+    },
+    done() {
+      if (entry.done) return;
+      entry.done = true;
+      publishUploads();
+    },
+  };
+}
+
+function sendForm(url: string, method: string, body: FormData): Promise<Response> {
+  let size = 0;
+  body.forEach((v) => {
+    size += typeof v === 'string' ? v.length : v.size;
+  });
+  const t = trackUpload(size);
+  return new Promise<Response>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) t.progress((e.loaded / e.total) * size);
+    };
+    xhr.onload = () => {
+      const headers = new Headers();
+      for (const line of xhr.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const i = line.indexOf(':');
+        if (i > 0) headers.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      }
+      resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status, headers }));
+    };
+    xhr.onerror = xhr.onabort = () => reject(new Error('network'));
+    xhr.send(body);
+  }).finally(t.done);
+}
+
 function buildQuery(params?: Record<string, any>): string {
   if (!params) return '';
   const qs = new URLSearchParams();
@@ -101,7 +185,9 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     // credentials:'include' sends and stores the HttpOnly auth cookie, which is
     // the whole session now — no token is read or held in JS. The backend
     // slides the session forward by re-setting the cookie (Auth::maybeRenew).
-    res = await fetch(url, { method, headers, body, credentials: 'include' });
+    res = opts.formData
+      ? await sendForm(url, method, opts.formData)
+      : await fetch(url, { method, headers, body, credentials: 'include' });
   } catch {
     throw new ApiError(0, 'Network error — could not reach the server');
   }

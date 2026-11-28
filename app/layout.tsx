@@ -14,6 +14,7 @@ import { MyNarratorsProvider } from '@/lib/narrators';
 import { ToastProvider } from '@/lib/toast';
 import { PlayerProvider } from '@/lib/player';
 import { ModSidebarProvider } from '@/lib/modSidebar';
+import UploadProgress from '@/components/UploadProgress/UploadProgress';
 import NavBar from '@/components/NavBar/NavBar';
 import PwaInit from '@/components/PwaInit/PwaInit';
 import Dock from '@/components/Dock/Dock';
@@ -91,6 +92,7 @@ function AppProviders({ children }: { children: React.ReactNode }) {
                       <RecapAlert />
                     </div>
                     <CookiesBanner />
+                    <UploadProgress />
                   </div>
                   <SkeletonTheme baseColor="#232326" highlightColor="#302f34">
                     <PhotoProvider>

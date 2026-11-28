@@ -1,0 +1,55 @@
+.wrap {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10000;
+  pointer-events: none;
+}
+
+.track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bar {
+  height: 100%;
+  background: var(--accent, #de6161);
+  box-shadow: 0 0 10px rgba(222, 97, 97, 0.6);
+  transition: width 0.2s ease;
+}
+
+.pulse {
+  animation: upload-pulse 1.2s ease-in-out infinite;
+}
+
+.pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: 999px;
+  background: rgba(16, 16, 18, 0.7);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  color: var(--text, #e8e8e8);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes upload-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+
+  .pulse {
+    animation: none;
+  }
+}

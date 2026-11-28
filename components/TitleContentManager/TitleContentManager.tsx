@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, trackUpload } from '@/lib/api';
 import { uploadInChunks } from '@/lib/upload';
 import { useAuth } from '@/lib/auth';
 import { useToast, errMsg } from '@/lib/toast';
@@ -756,7 +756,11 @@ export default function TitleContentManager({
       return;
     }
     setUploads((u) => ({ ...u, [chapterId]: 0 }));
-    uploadInChunks(f, (frac) => setUploads((u) => ({ ...u, [chapterId]: frac })))
+    const tracker = trackUpload(f.size);
+    uploadInChunks(f, (frac) => {
+      tracker.progress(frac * f.size);
+      setUploads((u) => ({ ...u, [chapterId]: frac }));
+    })
       .then((uploadId) =>
         api(`/panel/chapters/${chapterId}/audio`, { body: { upload_id: uploadId } })
       )
@@ -765,13 +769,14 @@ export default function TitleContentManager({
         await Promise.all([onReload(), loadJobs()]);
       })
       .catch((err) => toast(errMsg(err), 'error'))
-      .finally(() =>
+      .finally(() => {
+        tracker.done();
         setUploads((u) => {
           const rest = { ...u };
           delete rest[chapterId];
           return rest;
-        })
-      );
+        });
+      });
   }
 
   function pickAltSlot(volumeId: number, number: number, narratorIds: number[]) {
@@ -792,7 +797,11 @@ export default function TitleContentManager({
     }
     const key = `${t.volumeId}:${t.number}`;
     setAltUploads((u) => ({ ...u, [key]: 0 }));
-    uploadInChunks(f, (frac) => setAltUploads((u) => ({ ...u, [key]: frac })))
+    const tracker = trackUpload(f.size);
+    uploadInChunks(f, (frac) => {
+      tracker.progress(frac * f.size);
+      setAltUploads((u) => ({ ...u, [key]: frac }));
+    })
       .then((uploadId) =>
         api(`/panel/titles/${titleId}/chapters`, {
           body: {
@@ -809,13 +818,14 @@ export default function TitleContentManager({
         await Promise.all([onReload(), loadJobs()]);
       })
       .catch((err) => toast(errMsg(err), 'error'))
-      .finally(() =>
+      .finally(() => {
+        tracker.done();
         setAltUploads((u) => {
           const rest = { ...u };
           delete rest[key];
           return rest;
-        })
-      );
+        });
+      });
   }
 
   const uploadVolumes = isAlt ? displayVolumes.filter((v) => standaloneHere(v)) : displayVolumes;
@@ -948,13 +958,17 @@ export default function TitleContentManager({
       parsedNo.set(r.key, q);
     }
     setStageRunning(true);
+    const trackers = new Map(todo.map((r) => [r.key, trackUpload(r.file.size)]));
     let ok = 0;
     let failed = 0;
     let pending = false;
     for (const r of todo) {
       patchStaged(r.key, { state: 'uploading', progress: 0, error: undefined });
       try {
-        const uploadId = await uploadInChunks(r.file, (p) => patchStaged(r.key, { progress: p }));
+        const uploadId = await uploadInChunks(r.file, (p) => {
+          trackers.get(r.key)?.progress(p * r.file.size);
+          patchStaged(r.key, { progress: p });
+        });
         const row = await api<ChapterRow & { mod_status: string }>(
           `/panel/titles/${titleId}/chapters`,
           {
@@ -976,6 +990,7 @@ export default function TitleContentManager({
         patchStaged(r.key, { state: 'error', error: errMsg(err) });
         failed++;
       }
+      trackers.get(r.key)?.done();
     }
     setStageRunning(false);
     if (ok > 0) {
