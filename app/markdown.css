@@ -1213,6 +1213,12 @@
     overflow-x: auto;
 }
 
+.markdown-body table th,
+.markdown-body table td {
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
 /*
  * Inline contexts — comment bodies, previews. GitHub's 14px/16px block rhythm
  * is built for documents; a three-line comment needs it tightened.
