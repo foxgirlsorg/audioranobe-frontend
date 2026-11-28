@@ -44,6 +44,7 @@ import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog';
 import Modal from '@/components/Modal/Modal';
 import TotpSetupModal from '@/components/TotpSetupModal/TotpSetupModal';
 import MarkdownEditor from '@/components/MarkdownEditor/MarkdownEditor';
+import { storedRevealKeys } from '@/lib/config';
 import styles from './page.module.css';
 
 // Lazily loaded: react-easy-crop only needs to load once the user actually
@@ -304,7 +305,8 @@ export default function SettingsPage() {
       setDmFriendsOnly(user.dm_privacy === 'friends');
       // bio / socials / prefs / identities are Me-only (not in the slim X-Me
       // viewer the context carries), so fetch the full profile once here.
-      api<Me>('/me', { params: asParam })
+      const reveal = storedRevealKeys().join(',');
+      api<Me>('/me', { params: { ...asParam, ...(reveal ? { reveal } : {}) } })
         .then((me) => {
           setBio(me.bio);
           setSocials(me.socials ?? []);

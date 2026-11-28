@@ -48,6 +48,7 @@ function blank(type: AuthProviderType): AuthProviderConfig {
     client_id: '',
     has_secret: false,
     user_agent: '',
+    reveal_key: '',
     authorize_url: '',
     token_url: '',
     userinfo_url: '',
@@ -290,6 +291,7 @@ function AuthContent() {
       icon_svg: p.icon_svg,
       client_id: p.client_id,
       user_agent: p.user_agent,
+      reveal_key: p.reveal_key,
     };
     if (secrets[i]) out.client_secret = secrets[i];
     if (!p.builtin) {
@@ -486,6 +488,19 @@ function AuthContent() {
                       onChange={(e) => patch(i, { user_agent: e.target.value })}
                       placeholder="AudioRanobe/1.0 (+https://audioranobe.com)"
                     />
+                  </label>
+
+                  <label className={styles.field}>
+                    <span className={styles.label}>{'Скрытый вход — ключ ссылки'}</span>
+                    <input
+                      className="input"
+                      value={p.reveal_key}
+                      onChange={(e) => patch(i, { reveal_key: e.target.value.trim().toLowerCase() })}
+                      placeholder={'пусто — кнопка видна всем'}
+                    />
+                    {p.reveal_key ? (
+                      <span className={styles.hint}>{`Кнопка появится только после перехода по /auth/login?${p.reveal_key}`}</span>
+                    ) : null}
                   </label>
 
                   {!p.builtin ? (

@@ -140,6 +140,7 @@ export interface ProviderInfo {
   id: string;
   name: string;
   icon_svg: string;
+  reveal_key?: string;
 }
 
 export type AuthProviderType = 'google' | 'discord' | 'telegram' | 'oauth2';
@@ -156,6 +157,7 @@ export interface AuthProviderConfig {
   client_id: string;
   has_secret: boolean;
   user_agent: string;
+  reveal_key: string;
   authorize_url: string;
   token_url: string;
   userinfo_url: string;

@@ -28,6 +28,31 @@ interface ConfigCtx {
 
 const ConfigContext = createContext<ConfigCtx | null>(null);
 
+const REVEAL_KEY = 'auralib.oauth.reveal';
+
+export function storedRevealKeys(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(REVEAL_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Hidden sign-in providers are revealed by a bare query flag (/auth/login?sso).
+ * Candidates from the URL are kept until /config says which ones matched; only
+ * matching keys stay remembered on this device.
+ */
+function captureRevealKeys(): void {
+  const fromUrl = [...new URLSearchParams(window.location.search)]
+    .filter(([k, v]) => v === '' && /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(k))
+    .map(([k]) => k.toLowerCase());
+  if (fromUrl.length === 0) return;
+  const all = [...new Set([...storedRevealKeys(), ...fromUrl])].slice(0, 8);
+  localStorage.setItem(REVEAL_KEY, JSON.stringify(all));
+}
+
 /**
  * Lazily fetches /config once and shares it. Nothing is requested on a plain
  * page load: the fetch only fires when a component that actually needs config
@@ -39,16 +64,23 @@ export function ConfigProvider({ children }: { children: React.ReactNode }): JSX
   const [config, setConfig] = useState<AppConfig | null>(null);
   const started = useRef(false);
 
+  useEffect(captureRevealKeys, []);
+
   const ensure = useCallback(() => {
     if (started.current) return;
     started.current = true;
+    const reveal = storedRevealKeys();
     api<{
       email_verification?: boolean;
       auth_providers?: ProviderInfo[];
       captcha?: { enabled?: boolean; site_key?: string; script_url?: string; widget_var?: string };
       links?: SiteLinks;
-    }>('/config')
-      .then((c) =>
+    }>(reveal.length > 0 ? `/config?reveal=${encodeURIComponent(reveal.join(','))}` : '/config')
+      .then((c) => {
+        if (reveal.length > 0) {
+          const matched = (c.auth_providers ?? []).map((p) => p.reveal_key).filter((k): k is string => !!k);
+          localStorage.setItem(REVEAL_KEY, JSON.stringify(matched));
+        }
         setConfig({
           email_verification: !!c.email_verification,
           auth_providers: c.auth_providers ?? [],
@@ -59,8 +91,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }): JSX
             widget_var: c.captcha?.widget_var ?? '',
           },
           links: c.links ?? null,
-        })
-      )
+        });
+      })
       .catch(() =>
         setConfig({
           email_verification: false,
