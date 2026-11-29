@@ -15,7 +15,7 @@ import { useResolveAuth } from '@/lib/useResolveAuth';
 import styles from './login.module.css';
 
 function safeNext(raw: string | null): string {
-  if (raw && raw.startsWith('/') && !raw.startsWith('//')) return raw;
+  if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\')) return raw;
   return '/';
 }
 
