@@ -2,7 +2,8 @@
  * Swagger UI over the generated /openapi.json. A standalone HTML page (no app
  * shell) so Swagger's global CSS never touches the site's styles.
  */
-const CDN = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5';
+// Pinned to the latest 5.x on the npm registry. No SRI hash: it can't be verified offline.
+const CDN = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0';
 
 const HTML = `<!doctype html>
 <html lang="ru">
