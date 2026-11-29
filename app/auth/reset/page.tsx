@@ -28,6 +28,7 @@ export default function ResetPage() {
       if (t) {
         setToken(t);
         setTokenRead(true);
+        window.history.replaceState({}, '', '/auth/reset');
       } else {
         setTokenRead(true);
       }
