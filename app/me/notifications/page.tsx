@@ -206,7 +206,7 @@ function NotificationsInner() {
     }
     if (!n.link) return;
     if (n.link.startsWith('/')) router.push(n.link);
-    else window.open(n.link, '_blank', 'noopener');
+    else if (/^https?:\/\//i.test(n.link)) window.open(n.link, '_blank', 'noopener');
   }
 
   async function markAllRead() {
