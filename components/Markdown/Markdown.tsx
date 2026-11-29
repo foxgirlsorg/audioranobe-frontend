@@ -40,6 +40,13 @@ function esc(s: string): string {
   );
 }
 
+// Only http(s), mailto, same-site paths ("/x", not "//x" or "/\x") and anchors.
+// Whitespace and control characters are stripped first, as browsers do when parsing URLs.
+const SAFE_HREF_RE = /^(https?:|mailto:|#|\/(?![/\\]))/i;
+function safeHref(href: string): boolean {
+  return SAFE_HREF_RE.test(href.replace(/[\u0000- \u007F]/g, ''));
+}
+
 function headingId(text: string): string {
   return text
     .toLowerCase()
@@ -55,6 +62,18 @@ marked.use({
       const id = headingId(text.replace(/<[^>]*>/g, ''));
       const attr = id ? ` id="${id}"` : '';
       return `<h${token.depth}${attr}>${text}</h${token.depth}>\n`;
+    },
+    link(token: { href: string; title?: string | null; tokens: unknown[] }): string {
+      const text = (this as unknown as { parser: { parseInline: (t: unknown[]) => string } })
+        .parser.parseInline(token.tokens);
+      if (!safeHref(token.href)) return text;
+      const title = token.title ? ` title="${esc(token.title)}"` : '';
+      return `<a href="${esc(token.href)}"${title}>${text}</a>`;
+    },
+    image(token: { href: string; title?: string | null; text: string }): string {
+      if (!safeHref(token.href)) return esc(token.text);
+      const title = token.title ? ` title="${esc(token.title)}"` : '';
+      return `<img src="${esc(token.href)}" alt="${esc(token.text)}"${title}>`;
     },
   } as Parameters<typeof marked.use>[0]['renderer'],
 });
@@ -89,6 +108,7 @@ function preprocessMedia(md: string, media: 'image' | 'video' | 'both'): string 
     out = out.replace(
       SIZED_IMG_RE,
       (_m, alt, url, w, h) => {
+        if (!safeHref(url)) return esc(alt);
         const size = h
           ? `width="${w}" height="${h}"`
           : `width="${w}"`;
