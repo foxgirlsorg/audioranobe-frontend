@@ -6,13 +6,15 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   field?: string;
+  ticket?: string;
 
-  constructor(status: number, message: string, extra?: { code?: string; field?: string }) {
+  constructor(status: number, message: string, extra?: { code?: string; field?: string; ticket?: string }) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = extra?.code;
     this.field = extra?.field;
+    this.ticket = extra?.ticket;
   }
 }
 
@@ -118,7 +120,52 @@ export function trackUpload(total: number): { progress: (loaded: number) => void
   };
 }
 
-function sendForm(url: string, method: string, body: FormData): Promise<Response> {
+function canvasSignal(): string {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 200;
+    c.height = 40;
+    const g = c.getContext('2d');
+    if (!g) return '';
+    g.textBaseline = 'top';
+    g.font = '14px Arial';
+    g.fillStyle = '#f60';
+    g.fillRect(10, 1, 100, 20);
+    g.fillStyle = '#069';
+    g.fillText('fp', 2, 15);
+    return c.toDataURL();
+  } catch {
+    return '';
+  }
+}
+
+async function computeClientFp(): Promise<string> {
+  const signals = [
+    navigator.language,
+    navigator.hardwareConcurrency,
+    screen.width,
+    screen.height,
+    screen.colorDepth,
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+    navigator.platform,
+    canvasSignal(),
+  ].join('|');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signals));
+  return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Computed once at module load. crypto.subtle is missing outside secure contexts,
+// in which case the fingerprint is '' and the header is skipped.
+const clientFp: Promise<string> =
+  typeof window === 'undefined' ? Promise.resolve('') : computeClientFp().catch(() => '');
+
+// Never hold a request more than a few ms for the fingerprint; the backend
+// falls back to the IP-only limit when the header is missing.
+function getClientFp(): Promise<string> {
+  return Promise.race([clientFp, new Promise<string>((resolve) => setTimeout(() => resolve(''), 5))]);
+}
+
+function sendForm(url: string, method: string, body: FormData, headers: Record<string, string>): Promise<Response> {
   let size = 0;
   body.forEach((v) => {
     size += typeof v === 'string' ? v.length : v.size;
@@ -128,6 +175,7 @@ function sendForm(url: string, method: string, body: FormData): Promise<Response
     const xhr = new XMLHttpRequest();
     xhr.open(method, url);
     xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) t.progress((e.loaded / e.total) * size);
     };
@@ -166,6 +214,8 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   const url = API_URL + path + buildQuery(opts.params);
 
   const headers: Record<string, string> = {};
+  const fp = await getClientFp();
+  if (fp) headers['X-Client-Fp'] = fp;
 
   let body: BodyInit | undefined;
   let method = opts.method;
@@ -186,7 +236,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     // the whole session now — no token is read or held in JS. The backend
     // slides the session forward by re-setting the cookie (Auth::maybeRenew).
     res = opts.formData
-      ? await sendForm(url, method, opts.formData)
+      ? await sendForm(url, method, opts.formData, headers)
       : await fetch(url, { method, headers, body, credentials: 'include' });
   } catch {
     throw new ApiError(0, 'Network error — could not reach the server');
@@ -223,6 +273,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     throw new ApiError(res.status, message, {
       code: data && typeof data.code === 'string' ? data.code : undefined,
       field: data && typeof data.field === 'string' ? data.field : undefined,
+      ticket: data && typeof data.totp_ticket === 'string' ? data.totp_ticket : undefined,
     });
   }
 
