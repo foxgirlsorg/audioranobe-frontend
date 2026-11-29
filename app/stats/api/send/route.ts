@@ -2,8 +2,16 @@ import { NextRequest } from 'next/server';
 
 const umamiServer = (process.env.NEXT_PUBLIC_UMAMI_SERVER_URL || 'https://cloud.umami.is').replace(/\/$/, '');
 
+const MAX_BODY_BYTES = 16 * 1024;
+
 export async function POST(request: NextRequest) {
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (declared > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+  if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+    return new Response(null, { status: 415 });
+  }
   const body = await request.text();
+  if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
 
   const ip =
     request.headers.get('cf-connecting-ip') ||
